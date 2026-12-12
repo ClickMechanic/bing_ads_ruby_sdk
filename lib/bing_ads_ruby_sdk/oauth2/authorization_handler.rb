@@ -1,3 +1,6 @@
+require "digest"
+require "securerandom"
+require "uri"
 require "signet/oauth_2/client"
 require "bing_ads_ruby_sdk/oauth2/fs_store"
 
@@ -20,13 +23,21 @@ module BingAdsRubySdk
         @store = store
       end
 
+      # The url carries a PKCE (S256) challenge for a verifier kept on this
+      # handler, so the code it yields can only be redeemed by this handler.
       # @return [String] unless client.client_id url is nil interpolated url.
       # @return [nil] if client.client_id is nil.
       def code_url
         return nil if client.client_id.nil?
-        "#{AUTHORIZE_URI}?client_id=#{client.client_id}&" \
-        "scope=offline_access+#{SCOPE}&response_type=code&" \
-        "redirect_uri=#{REDIRECT_URI}"
+        query = URI.encode_www_form(
+          client_id: client.client_id,
+          scope: "offline_access #{SCOPE}",
+          response_type: "code",
+          redirect_uri: REDIRECT_URI,
+          code_challenge: code_challenge,
+          code_challenge_method: "S256"
+        )
+        "#{AUTHORIZE_URI}?#{query}"
       end
 
       # Once you have completed the oauth process in your browser using the code_url
@@ -64,13 +75,22 @@ module BingAdsRubySdk
       # @param [String] code authorization code from bing's ads.
       # @return [#store.write] store's write output.
       def fetch_from_code(code)
+        raise "Cannot fetch token : call code_url on this handler before redeeming a code" unless @code_verifier
         client.code = code
-        fetch_and_write
+        fetch_and_write(additional_parameters: {code_verifier: @code_verifier})
       end
 
-      def fetch_and_write
-        client.fetch_access_token!(scope: SCOPE)
+      def fetch_and_write(options = {})
+        client.fetch_access_token!(options.merge(scope: SCOPE))
         store.write(token_data)
+      end
+
+      def code_verifier
+        @code_verifier ||= SecureRandom.urlsafe_base64(64)
+      end
+
+      def code_challenge
+        [Digest::SHA256.digest(code_verifier)].pack("m0").tr("+/", "-_").delete("=")
       end
 
       def extract_codes(url)

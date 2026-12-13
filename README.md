@@ -79,6 +79,8 @@ api.set_customer(customer_id: customer_id, account_id: account_id )
 api.campaign_management.get_campaigns_by_account_id(account_id: account_id)
 ```
 
+The selected customer only applies to calls made from the same thread (or fiber) that called `set_customer`, so one `api` object can be shared by concurrent callers working on different accounts. Call `set_customer` in each thread or fiber before making calls from it.
+
 You'll see services like `customer_management` implement some methods, but not all the ones available in the API.
 
 The methods implemented contain additional code to ease data manipulation but any endpoint can be reached using `call` on a service.
